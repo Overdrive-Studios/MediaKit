@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MediaKit</title>
+<style>
+:root {
+  --bg: #f4f4f6; --card: #ffffff; --text: #1c1c1e; --muted: #6b6b72;
+  --line: rgba(0,0,0,.09); --line-strong: rgba(0,0,0,.18); --field: #ffffff;
+  --seg: #e9e9ee; --track: #e5e5ea; --accent: #6d28d9; --accent-text: #ffffff;
+  --ok: #15803d; --err: #b91c1c; --warn-bg: rgba(245,158,11,.16);
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1c1e; --card: #2c2c2e; --text: #f2f2f7; --muted: #a1a1a8;
+    --line: rgba(255,255,255,.08); --line-strong: rgba(255,255,255,.16); --field: #1c1c1e;
+    --seg: #3a3a3c; --track: #3a3a3c; --accent: #8b5cf6; --ok: #4ade80; --err: #f87171;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased;
+  user-select: none; overflow: hidden;
+}
+input, select, button { font: inherit; color: inherit; }
+input, pre, .selectable { user-select: text; }
+[hidden] { display: none !important; }
+
+.wrap { height: 100%; padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 14px; }
+header { display: flex; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; }
+.brand svg { width: 34px; height: 34px; }
+
+.seg { display: inline-flex; background: var(--seg); border-radius: 9px; padding: 3px; }
+.seg button {
+  border: 0; background: transparent; padding: 6px 14px; border-radius: 7px;
+  cursor: pointer; color: var(--muted); font-weight: 500;
+}
+.seg button[aria-pressed="true"] { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.14); }
+
+.card { background: var(--card); border: 0.5px solid var(--line); border-radius: 12px; padding: 16px; }
+.row { display: flex; gap: 10px; align-items: center; }
+.lbl { font-size: 12px; color: var(--muted); display: block; margin: 0 0 5px; }
+.field {
+  height: 34px; border: 0.5px solid var(--line-strong); border-radius: 8px;
+  background: var(--field); padding: 0 10px; min-width: 0; outline: none;
+}
+.field:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); border-color: var(--accent); }
+input.field { flex: 1; width: 100%; }
+select.field { padding-right: 24px; cursor: pointer; }
+select.field:disabled { opacity: .45; }
+.path { flex: 1; min-width: 0; display: flex; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.btn {
+  height: 34px; border: 0.5px solid var(--line-strong); border-radius: 8px;
+  background: var(--card); padding: 0 14px; cursor: pointer; font-weight: 500; white-space: nowrap;
+}
+.btn:hover { background: var(--seg); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.primary {
+  width: 100%; height: 40px; margin-top: 14px; font-size: 15px;
+  background: var(--accent); color: var(--accent-text); border-color: transparent;
+}
+.btn.primary:hover { filter: brightness(1.07); background: var(--accent); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 14px; }
+.toggle { display: flex; align-items: center; gap: 8px; height: 34px; cursor: pointer; }
+.toggle input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+.muted { color: var(--muted); }
+.err-msg { color: var(--err); font-size: 12px; min-height: 16px; margin-top: 8px; }
+.warn { background: var(--warn-bg); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+
+.activity { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.activity h3 { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.jobs { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.job { border: 0.5px solid var(--line); border-radius: 10px; padding: 10px 12px; flex: none; }
+.job .top { display: flex; justify-content: space-between; gap: 12px; }
+.job .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.job .st { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.job .detail { font-size: 12px; color: var(--muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-done { color: var(--ok) !important; }
+.st-error { color: var(--err) !important; }
+.bar { height: 4px; border-radius: 2px; background: var(--track); margin-top: 9px; overflow: hidden; position: relative; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s ease; }
+.bar.indet i { position: absolute; width: 30%; animation: slide 1.1s ease-in-out infinite; }
+@keyframes slide { 0% { left: -30%; } 100% { left: 100%; } }
+.empty { color: var(--muted); text-align: center; padding: 28px 0; font-size: 13px; }
+
+details { font-size: 12px; color: var(--muted); margin-top: 10px; }
+summary { cursor: pointer; padding: 4px 0; }
+pre {
+  margin: 6px 0 0; max-height: 150px; overflow: auto; background: var(--bg); border-radius: 8px;
+  padding: 8px 10px; font: 11.5px/1.5 ui-monospace, Menlo, monospace; color: var(--text);
+  white-space: pre-wrap; word-break: break-all;
+}
+
+footer { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+footer .row { justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 1024 1024" aria-hidden="true">
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#7C3AED"/>
+            <stop offset="1" stop-color="#1E40AF"/>
+          </linearGradient>
+        </defs>
+        <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#g)"/>
+        <path d="M 705.8 282 A 300 300 0 1 1 282 319.2" fill="none" stroke="#FFFFFF" stroke-width="56" stroke-linecap="round"/>
+        <path d="M 327 265.6 L 239.9 283.8 L 324.1 354.6 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="30" stroke-linejoin="round"/>
+        <path d="M 440 372 L 440 652 L 676 512 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="40" stroke-linejoin="round"/>
+      </svg>
+      MediaKit
+    </div>
+    <div class="seg" role="group" aria-label="Mode">
+      <button id="tab-dl" aria-pressed="true">Download</button>
+      <button id="tab-cv" aria-pressed="false">Convert</button>
+    </div>
+  </header>
+
+  <div id="ffmpeg-warn" class="warn" hidden>ffmpeg wasn't found. Downloads and conversions need it.</div>
+
+  <section id="panel-dl" class="card">
+    <label class="lbl" for="url">Link</label>
+    <input id="url" class="field" type="text" placeholder="Paste a link from YouTube, Facebook and more" spellcheck="false">
+    <div class="grid">
+      <div>
+        <span class="lbl">Type</span>
+        <div class="seg" role="group" aria-label="Type">
+          <button id="k-video" aria-pressed="true">Video</button>
+          <button id="k-audio" aria-pressed="false">Audio</button>
+        </div>
+      </div>
+      <div><label class="lbl" for="dl-fmt">Format</label><select id="dl-fmt" class="field"></select></div>
+      <div><label class="lbl" for="quality">Max height</label><select id="quality" class="field"></select></div>
+      <div><label class="lbl" for="bitrate">Audio quality</label><select id="bitrate" class="field"></select></div>
+    </div>
+    <label class="toggle" style="margin-top:12px"><input id="playlist" type="checkbox"> Whole playlist</label>
+    <button id="dl-btn" class="btn primary">Download</button>
+    <div id="dl-err" class="err-msg"></div>
+  </section>
+
+  <section id="panel-cv" class="card" hidden>
+    <span class="lbl">File</span>
+    <div class="row">
+      <div id="src" class="field path muted">No file chosen</div>
+      <button id="pick-file" class="btn">Choose...</button>
+    </div>
+    <div class="grid">
+      <div><label class="lbl" for="cv-fmt">Convert to</label><select id="cv-fmt" class="field"></select></div>
+      <div><label class="lbl" for="cv-bitrate">Audio quality</label><select id="cv-bitrate" class="field"></select></div>
+    </div>
+    <button id="cv-btn" class="btn primary">Convert</button>
+    <div id="cv-err" class="err-msg"></div>
+  </section>
+
+  <section class="card activity">
+    <h3>Activity</h3>
+    <div id="jobs" class="jobs"><div class="empty">Nothing yet. Downloads and conversions show up here.</div></div>
+    <details>
+      <summary>Details</summary>
+      <pre id="log" class="selectable"></pre>
+    </details>
+  </section>
+
+  <footer>
+    <div class="row">
+      <span class="muted">Save to</span>
+      <span id="outdir" class="path muted"></span>
+      <button id="pick-dir" class="btn">Change...</button>
+    </div>
+    <div class="row">
+      <span id="ytv" class="muted">yt-dlp</span>
+      <button id="upd" class="btn">Update yt-dlp</button>
+    </div>
+  </footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const LOSSLESS = ["wav", "flac"];
+let api = null, kind = "video", srcPath = "", state = null;
+const jobs = new Map();
+
+function fill(sel, items, def) {
+  sel.innerHTML = "";
+  items.forEach(v => { const o = document.createElement("option"); o.value = v; o.textContent = v; sel.appendChild(o); });
+  sel.value = def;
+}
+
+function setKind(k) {
+  kind = k;
+  $("k-video").setAttribute("aria-pressed", k === "video");
+  $("k-audio").setAttribute("aria-pressed", k === "audio");
+  if (k === "video") {
+    fill($("dl-fmt"), state.formats.video, "mp4");
+    $("quality").disabled = false;
+  } else {
+    fill($("dl-fmt"), state.formats.audio, "mp3");
+    $("quality").disabled = true;
+  }
+  syncBitrate();
+}
+
+function syncBitrate() {
+  $("bitrate").disabled = kind === "video" || LOSSLESS.includes($("dl-fmt").value);
+}
+
+function showTab(dl) {
+  $("panel-dl").hidden = !dl;
+  $("panel-cv").hidden = dl;
+  $("tab-dl").setAttribute("aria-pressed", dl);
+  $("tab-cv").setAttribute("aria-pressed", !dl);
+}
+
+function setBusy(b) {
+  $("dl-btn").disabled = b;
+  $("cv-btn").disabled = b;
+  $("upd").disabled = b;
+}
+
+function setVersion(v) { $("ytv").textContent = "yt-dlp " + v; }
+
+async function start() {
+  api = window.pywebview.api;
+  state = await api.get_state();
+  fill($("quality"), state.heights, "Best");
+  fill($("bitrate"), state.bitrates, "192k");
+  fill($("cv-fmt"), state.formats.convert, "mp4");
+  fill($("cv-bitrate"), ["Default"].concat(state.bitrates), "Default");
+  $("outdir").textContent = state.outDir;
+  $("outdir").title = state.outDir;
+  $("ffmpeg-warn").hidden = state.ffmpeg;
+  setVersion(state.ytdlp);
+  setKind("video");
+  setInterval(poll, 200);
+}
+
+async function poll() {
+  let events;
+  try { events = await api.poll(); } catch (e) { return; }
+  for (const ev of events) {
+    if (ev.type === "log") {
+      const pre = $("log");
+      pre.textContent += ev.text + "\n";
+      pre.scrollTop = pre.scrollHeight;
+    } else if (ev.type === "job") {
+      renderJob(ev);
+    }
+  }
+}
+
+function renderJob(ev) {
+  let j = jobs.get(ev.id);
+  if (!j) {
+    const el = document.createElement("div");
+    el.className = "job";
+    el.innerHTML = '<div class="top"><span class="title"></span><span class="st"></span></div>' +
+                   '<div class="detail"></div><div class="bar"><i></i></div>';
+    if (jobs.size === 0) $("jobs").innerHTML = "";
+    $("jobs").prepend(el);
+    j = { el };
+    jobs.set(ev.id, j);
+  }
+  const el = j.el;
+  el.querySelector(".title").textContent = ev.title;
+  const st = el.querySelector(".st");
+  if (ev.status === "running") {
+    st.textContent = ev.pct == null ? "Working" : Math.round(ev.pct) + "%";
+    st.className = "st";
+  } else if (ev.status === "done") {
+    st.textContent = "Done";
+    st.className = "st st-done";
+  } else {
+    st.textContent = "Failed";
+    st.className = "st st-error";
+  }
+  el.querySelector(".detail").textContent = ev.detail || "";
+
+  const bar = el.querySelector(".bar");
+  const fillEl = bar.firstElementChild;
+  if (ev.status === "running" && ev.pct == null) {
+    bar.classList.add("indet");
+    fillEl.style.width = "";
+  } else {
+    bar.classList.remove("indet");
+    const pct = ev.status === "error" ? 0 : (ev.pct == null ? 0 : ev.pct);
+    fillEl.style.width = pct + "%";
+  }
+
+  setBusy(ev.status === "running");
+  if (ev.status === "done" && ev.kind === "update") {
+    api.get_state().then(s => setVersion(s.ytdlp));
+  }
+}
+
+$("tab-dl").onclick = () => showTab(true);
+$("tab-cv").onclick = () => showTab(false);
+$("k-video").onclick = () => setKind("video");
+$("k-audio").onclick = () => setKind("audio");
+$("dl-fmt").onchange = syncBitrate;
+
+$("dl-btn").onclick = async () => {
+  $("dl-err").textContent = "";
+  const res = await api.download($("url").value, kind, $("dl-fmt").value,
+                                 $("quality").value, $("bitrate").value, $("playlist").checked);
+  if (!res.ok) $("dl-err").textContent = res.error;
+};
+
+$("pick-file").onclick = async () => {
+  const p = await api.pick_file();
+  if (p) {
+    srcPath = p;
+    const name = p.split(/[\\/]/).pop();
+    $("src").textContent = name;
+    $("src").classList.remove("muted");
+    $("src").title = p;
+  }
+};
+
+$("cv-btn").onclick = async () => {
+  $("cv-err").textContent = "";
+  if (!srcPath) { $("cv-err").textContent = "Choose a file first."; return; }
+  const b = $("cv-bitrate").value;
+  const res = await api.convert(srcPath, $("cv-fmt").value, b === "Default" ? "" : b);
+  if (!res.ok) $("cv-err").textContent = res.error;
+};
+
+$("pick-dir").onclick = async () => {
+  const p = await api.pick_folder();
+  if (p) { $("outdir").textContent = p; $("outdir").title = p; }
+};
+
+$("upd").onclick = async () => {
+  const res = await api.start_update();
+  if (!res.ok) $("ytv").textContent = res.error;
+};
+
+if (window.pywebview) start();
+else window.addEventListener("pywebviewready", start);
+</script>
+</body>
+</html>

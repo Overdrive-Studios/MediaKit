@@ -38,7 +38,7 @@ echo "==> Setting up build environment"
 python3 -m venv .buildenv
 # shellcheck disable=SC1091
 source .buildenv/bin/activate
-pip install --upgrade pip pyinstaller certifi
+pip install --upgrade pip pyinstaller certifi pywebview
 
 echo "==> Fetching the latest yt-dlp"
 mkdir -p build-inputs
@@ -55,7 +55,9 @@ if [[ -d "$LIBS_DIR" ]]; then
 fi
 pyinstaller --noconfirm --windowed --name MediaKit \
     --icon assets/MediaKit.icns \
+    --collect-all webview \
     --collect-data certifi \
+    --add-data "web:web" \
     --add-binary "$FFMPEG:." \
     --add-binary "build-inputs/yt-dlp:." \
     ${EXTRA[@]+"${EXTRA[@]}"} \
