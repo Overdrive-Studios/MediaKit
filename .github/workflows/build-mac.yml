@@ -1,0 +1,46 @@
+name: Build Mac app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch static ffmpeg
+        env:
+          FFMPEG_URL: ${{ vars.FFMPEG_MAC_URL }}
+        run: |
+          if [ -z "$FFMPEG_URL" ]; then
+            echo "Set the repo variable FFMPEG_MAC_URL to a static ffmpeg zip (Settings > Variables)."
+            exit 1
+          fi
+          curl -fL "$FFMPEG_URL" -o ffmpeg.zip
+          unzip -o ffmpeg.zip -d ffmpeg-bin
+          chmod +x ffmpeg-bin/ffmpeg
+          echo "FFMPEG_PATH=$PWD/ffmpeg-bin/ffmpeg" >> "$GITHUB_ENV"
+
+      - name: Build MediaKit.dmg
+        run: ./build_mac.sh "$FFMPEG_PATH"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MediaKit-mac
+          path: dist/MediaKit.dmg
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/MediaKit.dmg
