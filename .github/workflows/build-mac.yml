@@ -18,17 +18,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Fetch static ffmpeg
-        env:
-          FFMPEG_URL: ${{ vars.FFMPEG_MAC_URL }}
+      - name: Install ffmpeg and make it self-contained
         run: |
-          if [ -z "$FFMPEG_URL" ]; then
-            echo "Set the repo variable FFMPEG_MAC_URL to a static ffmpeg zip (Settings > Variables)."
-            exit 1
-          fi
-          curl -fL "$FFMPEG_URL" -o ffmpeg.zip
-          unzip -o ffmpeg.zip -d ffmpeg-bin
-          chmod +x ffmpeg-bin/ffmpeg
+          brew install ffmpeg dylibbundler
+          mkdir -p ffmpeg-bin
+          cp "$(brew --prefix ffmpeg)/bin/ffmpeg" ffmpeg-bin/ffmpeg
+          chmod +w ffmpeg-bin/ffmpeg
+          # Copy every Homebrew library ffmpeg needs into ffmpeg-bin/libs and
+          # rewrite the paths so the binary runs on any Mac.
+          dylibbundler -od -b -x ffmpeg-bin/ffmpeg -d ffmpeg-bin/libs/ -p @executable_path/libs/
+          ffmpeg-bin/ffmpeg -version | head -1
           echo "FFMPEG_PATH=$PWD/ffmpeg-bin/ffmpeg" >> "$GITHUB_ENV"
 
       - name: Build MediaKit.dmg

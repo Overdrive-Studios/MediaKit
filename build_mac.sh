@@ -42,9 +42,15 @@ pip install --upgrade pip pyinstaller yt-dlp
 
 echo "==> Building MediaKit.app"
 rm -rf build dist
+LIBS_DIR="$(dirname "$FFMPEG")/libs"
+EXTRA=()
+if [[ -d "$LIBS_DIR" ]]; then
+    EXTRA=(--add-data "$LIBS_DIR:libs")   # libraries bundled by dylibbundler
+fi
 pyinstaller --noconfirm --windowed --name MediaKit \
     --collect-all yt_dlp \
     --add-binary "$FFMPEG:." \
+    ${EXTRA[@]+"${EXTRA[@]}"} \
     mediakit_app.py
 
 echo "==> Creating MediaKit.dmg"

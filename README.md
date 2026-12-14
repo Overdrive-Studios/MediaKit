@@ -15,8 +15,9 @@ Download and convert video and audio. Desktop app for Mac, with a command-line v
 
 ## Automatic builds
 
-1. Add a repo variable `FFMPEG_MAC_URL` (Settings > Secrets and variables > Actions > Variables) with a link to a static ffmpeg zip for macOS.
-2. Push a tag: `git tag v1.0.0 && git push --tags`
+1. Push a tag: `git tag v1.0.0 && git push --tags`
+
+The workflow installs ffmpeg with Homebrew and bundles its libraries, so no extra setup is needed.
 
 The DMG is attached to the release.
 
