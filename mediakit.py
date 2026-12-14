@@ -42,6 +42,10 @@ VIDEO_OUT = {
     "mov":  ["-c:v", "libx264", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac"],
     "webm": ["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-c:a", "libopus"],
     "avi":  ["-c:v", "mpeg4", "-q:v", "4", "-c:a", "mp3"],
+    "m4v":  ["-c:v", "libx264", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac"],
+    "flv":  ["-c:v", "libx264", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac"],
+    "ts":   ["-c:v", "libx264", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac"],
+    "wmv":  ["-c:v", "wmv2", "-q:v", "5", "-c:a", "wmav2"],
 }
 
 AUDIO_OUT = {
@@ -52,16 +56,18 @@ AUDIO_OUT = {
     "opus": ["-c:a", "libopus"],
     "flac": ["-c:a", "flac"],
     "wav":  ["-c:a", "pcm_s16le"],
+    "aiff": ["-c:a", "pcm_s16be"],
+    "wma":  ["-c:a", "wmav2"],
 }
 
-LOSSY_AUDIO = {"mp3", "m4a", "aac", "ogg", "opus"}
+LOSSY_AUDIO = {"mp3", "m4a", "aac", "ogg", "opus", "wma"}
 
 # Names yt-dlp's audio extractor expects, keyed by our format names
 YTDLP_AUDIO_CODEC = {
     "mp3": "mp3", "m4a": "m4a", "aac": "aac", "ogg": "vorbis",
     "opus": "opus", "flac": "flac", "wav": "wav",
 }
-YTDLP_VIDEO_OUT = {"mp4", "mkv", "webm"}
+YTDLP_VIDEO_OUT = {"mp4", "mkv", "webm", "mov"}
 
 
 # ---- helpers -------------------------------------------------------------

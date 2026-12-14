@@ -39,7 +39,7 @@ else:
 WEB_INDEX = BASE / "web" / "index.html"
 YTDLP_LATEST = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos"
 UPDATE_EVERY_SECONDS = 24 * 60 * 60
-YTDLP_VIDEO = ["mp4", "mkv", "webm"]
+YTDLP_VIDEO = ["mp4", "mkv", "webm", "mov"]
 PROGRESS = re.compile(r"\[download\]\s+([\d.]+)%")
 
 
