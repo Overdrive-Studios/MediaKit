@@ -2,20 +2,23 @@
 """
 mediakit_app.py - desktop window for downloading and converting media.
 
-Put this file in the same folder as mediakit.py, then run:
+Run from source (needs yt-dlp and ffmpeg installed, see mediakit.py):
     python mediakit_app.py
 
-Needs yt-dlp and ffmpeg (see the setup steps in mediakit.py).
-Tkinter comes with Python on Windows and macOS. On Debian/Ubuntu:
-    sudo apt install python3-tk
+When packaged as a Mac app, yt-dlp and ffmpeg are bundled inside the app.
+yt-dlp is also updated automatically from its GitHub releases, so downloads
+keep working when YouTube or Facebook change something.
 """
 
 import os
 import queue
 import shutil
+import ssl
 import subprocess
 import sys
 import threading
+import time
+import urllib.request
 from pathlib import Path
 
 import tkinter as tk
@@ -28,33 +31,108 @@ import mediakit as mk  # shared format tables
 if getattr(sys, "frozen", False):
     os.environ["PATH"] = sys._MEIPASS + os.pathsep + os.environ.get("PATH", "")
 
-try:
-    import yt_dlp
-    from yt_dlp.utils import DownloadError
-except ImportError:
-    yt_dlp = None
-    DownloadError = Exception
+YTDLP_LATEST = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos"
+UPDATE_EVERY_SECONDS = 24 * 60 * 60
 
 
-class _QueueLogger:
-    """Sends yt-dlp messages to the log window."""
+# ---- yt-dlp location and updates ------------------------------------------
 
-    def __init__(self, q):
-        self.q = q
+def user_ytdlp_path():
+    """Where the updated yt-dlp is stored (Mac)."""
+    return Path.home() / "Library" / "Application Support" / "MediaKit" / "yt-dlp"
 
-    def debug(self, msg):
-        if not msg.startswith("[debug]"):
-            self.q.put(("log", msg))
 
-    def info(self, msg):
-        self.q.put(("log", msg))
+def ytdlp_command():
+    """The program to run: the updated copy if there is one, else the bundled one."""
+    updated = user_ytdlp_path()
+    if updated.exists():
+        return [str(updated)]
+    if getattr(sys, "frozen", False):
+        return [str(Path(sys._MEIPASS) / "yt-dlp")]
+    if shutil.which("yt-dlp"):
+        return ["yt-dlp"]
+    return [sys.executable, "-m", "yt_dlp"]
 
-    def warning(self, msg):
-        self.q.put(("log", "Warning: " + msg))
 
-    def error(self, msg):
-        self.q.put(("log", "Error: " + msg))
+def _ssl_context():
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
 
+
+def update_ytdlp(log):
+    """Download the latest yt-dlp and keep it only if it runs."""
+    dest = user_ytdlp_path()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name("yt-dlp.part")
+
+    log("Checking for the latest yt-dlp...")
+    with urllib.request.urlopen(YTDLP_LATEST, timeout=60, context=_ssl_context()) as resp, \
+            open(part, "wb") as f:
+        shutil.copyfileobj(resp, f)
+    part.chmod(0o755)
+
+    result = subprocess.run([str(part), "--version"], capture_output=True, text=True, timeout=120)
+    version = result.stdout.strip()
+    if not version:
+        part.unlink(missing_ok=True)
+        raise RuntimeError("the downloaded yt-dlp did not run")
+    os.replace(part, dest)
+    log(f"yt-dlp is up to date: {version}")
+
+
+def update_due():
+    dest = user_ytdlp_path()
+    return not dest.exists() or time.time() - dest.stat().st_mtime > UPDATE_EVERY_SECONDS
+
+
+# ---- running yt-dlp ---------------------------------------------------------
+
+def build_ytdlp_args(url, kind, fmt, quality, bitrate, playlist, out):
+    args = [
+        "--newline",
+        "--retries", "3",
+        "--fragment-retries", "3",
+        "-o", str(out / "%(title).100s [%(id)s].%(ext)s"),
+        "--yes-playlist" if playlist else "--no-playlist",
+    ]
+    if kind == "video":
+        if quality == "Best":
+            fmt_expr = "bestvideo+bestaudio/best"
+        else:
+            h = int(quality)
+            fmt_expr = f"bestvideo[height<={h}]+bestaudio/best[height<={h}]/best"
+        args += ["-f", fmt_expr, "--merge-output-format", fmt]
+    else:
+        args += ["-f", "bestaudio/best", "-x", "--audio-format", mk.YTDLP_AUDIO_CODEC[fmt]]
+        if fmt in mk.LOSSY_AUDIO:
+            args += ["--audio-quality", bitrate.upper()]  # e.g. 192K
+    args.append(url)
+    return args
+
+
+def run_ytdlp(args, log_q):
+    proc = subprocess.Popen(ytdlp_command() + args, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, bufsize=1)
+    last = ""
+    for raw in proc.stdout:
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("[download]") and "%" in line:
+            log_q.put(("status", line.replace("[download]", "Downloading", 1)))
+            continue
+        if line.startswith(("[ExtractAudio]", "[Merger]", "[FixupM4a]", "[VideoConvertor]")):
+            log_q.put(("status", "Processing with ffmpeg..."))
+        log_q.put(("log", line))
+        last = line
+    if proc.wait() != 0:
+        raise RuntimeError(f"yt-dlp failed: {last or 'unknown error'}")
+
+
+# ---- window ----------------------------------------------------------------
 
 class App(tk.Tk):
     def __init__(self):
@@ -70,6 +148,7 @@ class App(tk.Tk):
 
         self._build_ui()
         self.after(100, self._drain)
+        threading.Thread(target=self._auto_update, daemon=True).start()
 
     # ---- layout ----------------------------------------------------------
 
@@ -88,6 +167,8 @@ class App(tk.Tk):
         ttk.Label(bottom, text="Save to:").pack(side="left")
         ttk.Entry(bottom, textvariable=self.out_dir).pack(side="left", fill="x", expand=True, padx=6)
         ttk.Button(bottom, text="Browse...", command=self._pick_folder).pack(side="left")
+        self.upd_btn = ttk.Button(bottom, text="Update yt-dlp", command=self._on_update)
+        self.upd_btn.pack(side="left", padx=(6, 0))
 
         self.log = scrolledtext.ScrolledText(self, height=12, state="disabled", wrap="word")
         self.log.pack(fill="both", expand=True, padx=10, pady=6)
@@ -194,6 +275,9 @@ class App(tk.Tk):
         bitrate = None if self.conv_bitrate.get() == "Default" else self.conv_bitrate.get()
         self._start(self._do_convert, src, self.conv_fmt.get(), bitrate, Path(self.out_dir.get()))
 
+    def _on_update(self):
+        self._start(self._manual_update)
+
     # ---- background work ------------------------------------------------
 
     def _start(self, fn, *args):
@@ -218,51 +302,35 @@ class App(tk.Tk):
         state = "normal" if enabled else "disabled"
         self.dl_btn.configure(state=state)
         self.conv_btn.configure(state=state)
+        self.upd_btn.configure(state=state)
 
-    def _progress_hook(self, d):
-        if d.get("status") == "downloading":
-            pct = d.get("_percent_str", "").strip()
-            speed = d.get("_speed_str", "").strip()
-            self.log_q.put(("status", f"Downloading {pct}  {speed}"))
-        elif d.get("status") == "finished":
-            self.log_q.put(("status", "Processing with ffmpeg..."))
+    def _log(self, msg):
+        self.log_q.put(("log", msg))
+
+    def _auto_update(self):
+        """Quietly refresh yt-dlp on launch, at most once a day."""
+        if not update_due():
+            return
+        try:
+            update_ytdlp(self._log)
+        except Exception as e:
+            self._log(f"Could not update yt-dlp automatically: {e}")
+
+    def _manual_update(self):
+        try:
+            update_ytdlp(self._log)
+        except Exception as e:
+            raise RuntimeError(f"Could not update yt-dlp: {e}")
 
     def _do_download(self, url, kind, fmt, quality, bitrate, playlist, out):
-        if yt_dlp is None:
-            raise RuntimeError("yt-dlp is not installed. Run: pip install -U yt-dlp")
         if shutil.which("ffmpeg") is None:
             raise RuntimeError("ffmpeg not found. Install it and add it to your PATH.")
 
         out.mkdir(parents=True, exist_ok=True)
-        opts = {
-            "outtmpl": str(out / "%(title).100s [%(id)s].%(ext)s"),
-            "noplaylist": not playlist,
-            "retries": 3,
-            "fragment_retries": 3,
-            "logger": _QueueLogger(self.log_q),
-            "progress_hooks": [self._progress_hook],
-        }
-        if kind == "video":
-            if quality == "Best":
-                opts["format"] = "bestvideo+bestaudio/best"
-            else:
-                h = int(quality)
-                opts["format"] = f"bestvideo[height<={h}]+bestaudio/best[height<={h}]/best"
-            opts["merge_output_format"] = fmt
-        else:
-            opts["format"] = "bestaudio/best"
-            pp = {"key": "FFmpegExtractAudio", "preferredcodec": mk.YTDLP_AUDIO_CODEC[fmt]}
-            if fmt in mk.LOSSY_AUDIO:
-                pp["preferredquality"] = bitrate.rstrip("kK")
-            opts["postprocessors"] = [pp]
-
-        self.log_q.put(("log", f"Starting: {url}"))
-        try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                ydl.download([url])
-        except DownloadError:
-            raise RuntimeError("Download failed. Check the link, or run: pip install -U yt-dlp")
-        self.log_q.put(("log", f"Saved to: {out.resolve()}"))
+        self._log(f"Starting: {url}")
+        args = build_ytdlp_args(url, kind, fmt, quality, bitrate, playlist, out)
+        run_ytdlp(args, self.log_q)
+        self._log(f"Saved to: {out.resolve()}")
 
     def _do_convert(self, src, fmt, bitrate, out):
         if shutil.which("ffmpeg") is None:
@@ -283,13 +351,13 @@ class App(tk.Tk):
         cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                "-i", str(src), *codec, str(dst)]
         self.log_q.put(("status", "Converting..."))
-        self.log_q.put(("log", f"Converting {src.name} to {fmt}"))
+        self._log(f"Converting {src.name} to {fmt}")
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode != 0:
             lines = result.stderr.strip().splitlines()
             detail = lines[-1] if lines else "unknown error"
             raise RuntimeError(f"ffmpeg failed: {detail}")
-        self.log_q.put(("log", f"Saved: {dst.resolve()}"))
+        self._log(f"Saved: {dst.resolve()}")
 
     # ---- main-thread queue pump ----------------------------------------
 

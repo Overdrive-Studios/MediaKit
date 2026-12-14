@@ -6,9 +6,9 @@
 #     ./build_mac.sh /path/to/ffmpeg
 #
 # Use a STATIC ffmpeg build (a single binary with no Homebrew libraries).
-# The ffmpeg that `brew install ffmpeg` installs will not work in the app,
-# because it depends on libraries in /opt/homebrew. Static builds are available
-# from evermeet.cx (Intel) and osxexperts.net (Apple Silicon and Intel).
+# Static builds are available from evermeet.cx (Intel) and osxexperts.net.
+# If your ffmpeg comes with a libs/ folder beside it (from dylibbundler), that
+# folder is bundled too.
 #
 # Build on the same kind of Mac you are shipping to: an Apple Silicon Mac makes
 # an arm64 app, an Intel Mac makes an x86_64 app.
@@ -38,7 +38,13 @@ echo "==> Setting up build environment"
 python3 -m venv .buildenv
 # shellcheck disable=SC1091
 source .buildenv/bin/activate
-pip install --upgrade pip pyinstaller yt-dlp
+pip install --upgrade pip pyinstaller certifi
+
+echo "==> Fetching the latest yt-dlp"
+mkdir -p build-inputs
+curl -fL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos" -o build-inputs/yt-dlp
+chmod +x build-inputs/yt-dlp
+build-inputs/yt-dlp --version
 
 echo "==> Building MediaKit.app"
 rm -rf build dist
@@ -48,8 +54,9 @@ if [[ -d "$LIBS_DIR" ]]; then
     EXTRA=(--add-data "$LIBS_DIR:libs")   # libraries bundled by dylibbundler
 fi
 pyinstaller --noconfirm --windowed --name MediaKit \
-    --collect-all yt_dlp \
+    --collect-data certifi \
     --add-binary "$FFMPEG:." \
+    --add-binary "build-inputs/yt-dlp:." \
     ${EXTRA[@]+"${EXTRA[@]}"} \
     mediakit_app.py
 
