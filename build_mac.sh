@@ -54,6 +54,7 @@ if [[ -d "$LIBS_DIR" ]]; then
     EXTRA=(--add-data "$LIBS_DIR:libs")   # libraries bundled by dylibbundler
 fi
 pyinstaller --noconfirm --windowed --name MediaKit \
+    --icon assets/MediaKit.icns \
     --collect-data certifi \
     --add-binary "$FFMPEG:." \
     --add-binary "build-inputs/yt-dlp:." \
